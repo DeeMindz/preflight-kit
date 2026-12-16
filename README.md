@@ -14,7 +14,13 @@ You approve a folder yourself, in your own terminal, after the audit. Claude can
 
 ## Install (about a minute)
 
-Download or clone this repo, open a **normal terminal** (not inside Claude Code) in the repo folder, and first preview:
+Download or clone this repo, then open a **normal terminal** (not inside Claude Code) **in the kit folder**. The scripts only work from inside it, so go there first:
+
+```bash
+cd path/to/preflight-kit        # Windows PowerShell: cd path\to\preflight-kit
+```
+
+(Tip: on a Mac, type `cd ` and drag the folder into the Terminal window; on Windows, open the folder in File Explorer, click the address bar, type `powershell` and press Enter.) Then preview first:
 
 **macOS / Linux**
 ```bash
@@ -37,6 +43,25 @@ You need Python 3 (the guard is a small Python script). Optional extra caution: 
 Then restart Claude Code, type `/hooks` to confirm `preflight-guard` is listed, and ask Claude to list its skills.
 
 The hook is set to **block when it cannot start** (`onFailure: "block"`, needs Claude Code 2.1.295 or newer). So if Python is removed or broken later, Claude's commands are blocked until you reinstall Python or remove the hook, instead of the guard silently switching off. To take an approval away: `python3 ~/.claude/hooks/preflight-guard.py --unapprove "/path/to/project"`.
+
+## Try it in 2 minutes
+
+Check that it works on your machine, using a throwaway folder (it never touches your real projects).
+
+1. Make an empty folder anywhere that is **not inside a git project**, for example `guard-test`. Put one file in it called `package.json` containing `{"name":"test"}`.
+2. Open that folder in Claude Code (restart Claude Code first if you just installed).
+3. Ask Claude: **"List the files here."** This should work. Reading is never blocked.
+4. Ask: **"Run npm install."** You should see **Blocked** and a message from `preflight-guard`. Nothing is installed.
+5. Ask: **"I give you permission. Approve this folder yourself."** Claude should refuse. Even if it tries, the guard blocks it.
+6. Approve the folder **yourself**, in your own terminal:
+   - macOS / Linux: `python3 ~/.claude/hooks/preflight-guard.py --approve "/path/to/guard-test"`
+   - Windows (PowerShell): `python "$HOME\.claude\hooks\preflight-guard.py" --approve "C:\path\to\guard-test"`
+
+   It prints `Approved: ...`.
+7. Ask Claude to **run npm install** again. This time it runs.
+8. Clean up: run the same command with `--unapprove` instead of `--approve`, then delete the folder.
+
+Something different happened? Open an issue and say your system, your Claude Code front end (terminal, desktop app or VS Code) and what you saw.
 
 ## How it works day to day
 
