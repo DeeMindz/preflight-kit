@@ -36,6 +36,8 @@ You need Python 3 (the guard is a small Python script). The installer:
 
 Then restart Claude Code, type `/hooks` to confirm `preflight-guard` is listed, and ask Claude to list its skills.
 
+The hook is set to **block when it cannot start** (`onFailure: "block"`, needs Claude Code 2.1.295 or newer). So if Python is removed or broken later, Claude's commands are blocked until you reinstall Python or remove the hook, instead of the guard silently switching off. To take an approval away: `python3 ~/.claude/hooks/preflight-guard.py --unapprove "/path/to/project"`.
+
 ## How it works day to day
 
 1. Open an unfamiliar project and say: **"Run the preflight check on this project."**
@@ -69,7 +71,7 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 
 ## Tested status
 
-- **macOS:** 36 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
+- **macOS:** 41 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
 - **Windows:** **untested on a real machine.** The PowerShell installer and the Windows hook command have not been run on Windows yet.
 - **Linux:** untested on a real machine.
 - Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).

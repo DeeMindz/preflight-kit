@@ -185,6 +185,18 @@ class GuardTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(cmd, cwd=self.own)
 
+    def test_unapprove_removes_only_that_folders_approval(self):
+        self.assertEqual(self.run_guard(args=["--approve", self.other_plain], stdin_text=""), 0)
+        self.assertAllowed("npm install", cwd=self.other_plain)
+        self.assertEqual(self.run_guard(args=["--unapprove", self.other_plain], stdin_text=""), 0)
+        self.assertBlocked("npm install", cwd=self.other_plain)
+
+    def test_claude_cannot_unapprove_or_approve(self):
+        g = "~/.claude/hooks/preflight-guard.py"
+        for flag in ("--approve", "--unapprove"):
+            with self.subTest(flag=flag):
+                self.assertBlocked(f"python3 {g} {flag} {self.plain}", cwd=self.own)
+
     def test_t0_reading_guard_files_is_fine(self):
         for cmd in ["cat ~/.claude/settings.json", "ls ~/.claude/preflight-approved",
                     "grep hooks ~/.claude/settings.json"]:

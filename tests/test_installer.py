@@ -41,7 +41,7 @@ class InstallerTest(unittest.TestCase):
 
     def preflight_entries(self, data):
         return [e for e in data["hooks"]["PreToolUse"]
-                if any("preflight-guard.py" in h.get("command", "") for h in e["hooks"])]
+                if any("preflight-guard.py" in json.dumps(h) for h in e["hooks"])]
 
     # ---------------------------------------------------------------
     def test_dry_run_changes_nothing(self):
@@ -64,6 +64,31 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(os.path.exists(guard))
         self.assertTrue(os.access(guard, os.X_OK) or os.name == "nt")
         self.assertIn("To undo", out)
+
+    def test_hook_entry_is_exec_form_with_full_path_and_onfailure_block(self):
+        self.assertEqual(self.run_inst()[0], 0)
+        h = self.preflight_entries(json.load(open(self.settings)))[0]["hooks"][0]
+        self.assertEqual(h["type"], "command")
+        self.assertIn(h["command"], ("python3", "python"))
+        self.assertEqual(h["args"], [os.path.join(self.claude, "hooks", "preflight-guard.py")])
+        self.assertEqual(h["onFailure"], "block")
+        self.assertNotIn("$HOME", json.dumps(h))   # no shell expansion needed
+
+    def test_snippets_have_onfailure_block(self):
+        for name in ("settings-snippet.json", "settings-snippet.windows.json"):
+            data = json.load(open(os.path.join(KIT, name)))
+            h = data["hooks"]["PreToolUse"][0]["hooks"][0]
+            self.assertEqual(h.get("onFailure"), "block", name)
+
+    def test_old_style_entry_is_upgraded_in_place(self):
+        old = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "python3 \"$HOME/.claude/hooks/preflight-guard.py\""}]}]}}
+        self.put_settings(json.dumps(old))
+        self.assertEqual(self.run_inst()[0], 0)
+        data = json.load(open(self.settings))
+        entries = self.preflight_entries(data)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["hooks"][0]["onFailure"], "block")
 
     def test_existing_settings_are_merged_not_overwritten(self):
         original = {

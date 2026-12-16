@@ -135,6 +135,7 @@ What the pieces do:
 - `ask` rules: Claude must **ask you** before installing or running these, even in projects you trust.
 - `deny` rules: Claude can never read your SSH keys, AWS keys or npm token, and can never approve a folder or edit the guard, its approvals or your Claude settings.
 - `hooks`: switches the guard on, for commands **and** file writes.
+- `"onFailure": "block"` (inside the hook): if the guard can't start (for example Python is missing), the action is blocked instead of silently allowed. Needs Claude Code 2.1.295 or newer.
 
 If your file already has a `"permissions"` or `"hooks"` section, add the items **inside** the existing one. Don't create a second one (a duplicate key silently overrides the first). Check it's still valid JSON: `python3 -m json.tool ~/.claude/settings.json` (Windows: `python -m json.tool "$HOME\.claude\settings.json"`).
 
@@ -155,7 +156,7 @@ python "$HOME\.claude\hooks\preflight-guard.py" --approve "C:\path\to\the\projec
 
 > 🔒 Never let Claude approve a folder for you. The guard and the settings rules are built so Claude *can't* (it can't run `--approve`, write to the approvals folder or edit the guard), and the skill tells it not to try. If Claude ever asks you to approve something it hasn't audited, say no.
 
-Approving a folder also approves everything inside it.
+Approving a folder also approves everything inside it. To take an approval away again: `python3 ~/.claude/hooks/preflight-guard.py --unapprove "/path/to/project"` (Windows: `python "$HOME\.claude\hooks\preflight-guard.py" --unapprove "C:\path\to\project"`).
 
 **Optional: tell the guard which repos are yours.** Create `~/.claude/preflight-own-origins` (Windows: `%USERPROFILE%\.claude\preflight-own-origins`) with one line per trusted owner, for example `github.com/YourName/`. Then a git repo only counts as yours if every remote matches a line. Add the line `@no-remote` to also trust local repos with no remote. Without this file, any git repo counts as yours (so a repo you merely cloned from a stranger would not be gated unless it was downloaded).
 

@@ -63,15 +63,17 @@ def _expect(container, key, kind, where):
     return value
 
 
-def hook_command(claude_dir):
+def hook_handler(claude_dir):
+    """The hook entry written to settings.json: the program and its argument as
+    separate items (no shell quoting problems on Windows), the full path to the
+    guard, and onFailure=block so that a guard that cannot start blocks the
+    action instead of silently doing nothing."""
     py = "python" if IS_WIN else "python3"
-    default = os.path.join(os.path.expanduser("~"), ".claude")
-    if os.path.normcase(os.path.realpath(claude_dir)) == os.path.normcase(os.path.realpath(default)):
-        return f'{py} "$HOME/.claude/hooks/{MARK}"'
-    return f'{py} "{os.path.join(claude_dir, "hooks", MARK)}"'
+    guard = os.path.join(os.path.abspath(claude_dir), "hooks", MARK)
+    return {"type": "command", "command": py, "args": [guard], "onFailure": "block"}
 
 
-def merge(data, snippet, command):
+def merge(data, snippet, handler):
     """Return (new settings, list of human-readable changes). Never removes anything
     the user already has."""
     data = copy.deepcopy(data)
@@ -86,9 +88,9 @@ def merge(data, snippet, command):
     hooks = _expect(data, "hooks", dict, "settings")
     pre = _expect(hooks, "PreToolUse", list, "hooks")
     entry = copy.deepcopy(snippet["hooks"]["PreToolUse"][0])
-    entry["hooks"][0]["command"] = command
+    entry["hooks"][0] = copy.deepcopy(handler)
     mine = [i for i, e in enumerate(pre) if isinstance(e, dict) and any(
-        isinstance(h, dict) and MARK in str(h.get("command", "")) for h in e.get("hooks", []) or [])]
+        isinstance(h, dict) and MARK in json.dumps(h) for h in e.get("hooks", []) or [])]
     if not mine:
         pre.append(entry)
         changes.append(f"hooks.PreToolUse: added the preflight guard (matcher {entry['matcher']})")
@@ -166,8 +168,8 @@ def selftest(guard_path):
     return problems
 
 
-def verify_hook_command(command):
-    """Run the exact hook command through the shell (macOS/Linux only)."""
+def verify_hook_command(handler):
+    """Run the exact hook entry (program + arguments) as Claude Code would (macOS/Linux only)."""
     if IS_WIN:
         return None
     with tempfile.TemporaryDirectory(prefix="preflight-hookcheck-") as tmp:
@@ -175,10 +177,10 @@ def verify_hook_command(command):
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         def run(cmd):
             payload = json.dumps({"tool_name": "Bash", "cwd": plain, "tool_input": {"command": cmd}})
-            return subprocess.run(["sh", "-c", command], input=payload, capture_output=True,
-                                  text=True, env=env, timeout=30).returncode
+            return subprocess.run([handler["command"], *handler["args"]], input=payload,
+                                  capture_output=True, text=True, env=env, timeout=30).returncode
         if run("npm install") != 2 or run("ls") != 0:
-            return ["the hook command from settings.json did not behave as expected when run through the shell"]
+            return ["the hook entry from settings.json did not behave as expected when run as Claude Code runs it"]
     return []
 
 
@@ -207,8 +209,8 @@ def main(argv=None):
 
         settings_path = os.path.join(claude, "settings.json")
         current = load_settings(settings_path)           # refuses on invalid JSON
-        command = hook_command(claude)
-        merged, changes = merge(current, snippet, command)  # refuses on odd shapes
+        handler = hook_handler(claude)
+        merged, changes = merge(current, snippet, handler)  # refuses on odd shapes
 
         dst_skill = os.path.join(claude, "skills", "preflight-check")
         dst_guard = os.path.join(claude, "hooks", MARK)
@@ -283,7 +285,7 @@ def main(argv=None):
         problems = []
         try:
             check = load_settings(settings_path)
-            _, left = merge(check, snippet, command)
+            _, left = merge(check, snippet, handler)
             if left:
                 problems.append("settings.json does not contain every preflight entry after the merge")
         except Refuse as e:
@@ -291,7 +293,7 @@ def main(argv=None):
         if not os.path.exists(os.path.join(dst_skill, "SKILL.md")):
             problems.append("the skill file is missing after the copy")
         problems += selftest(dst_guard)
-        shell_problems = verify_hook_command(command)
+        shell_problems = verify_hook_command(handler)
         if shell_problems:
             problems += shell_problems
         elif shell_problems is None:
@@ -306,6 +308,8 @@ def main(argv=None):
         else:
             say("All checks passed: settings.json is valid JSON and the guard blocks and allows the right commands.")
 
+        say("\nNote: the guard is set to block when it cannot start (onFailure=block, needs Claude Code 2.1.295 or newer).")
+        say("If you later remove or break Python, Claude's commands will be blocked until you reinstall Python or remove the hook.")
         say("\nWhat changed")
         say(f"  {dst_skill}")
         say(f"  {dst_guard}")

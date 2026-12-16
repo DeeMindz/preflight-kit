@@ -16,6 +16,7 @@ How it works
     not in your own-origins list).
   * YOU approve a folder, in a normal Terminal (never through Claude):
         python3 ~/.claude/hooks/preflight-guard.py --approve /path/to/project
+    and take the approval away again with --unapprove /path/to/project
   * Claude cannot approve: commands or file writes that touch the approvals
     folder, the hooks folder, your Claude settings or the own-origins list are
     blocked everywhere, not only in unchecked folders.
@@ -462,7 +463,7 @@ def touches_protected(cmd, segs, redirect):
     flat = cmd.replace("\\", "/").lower()
     if not any(w in flat for w in PROTECTED_WORDS):
         return False
-    if "--approve" in cmd and "preflight-guard" in cmd:
+    if ("--approve" in cmd or "--unapprove" in cmd) and "preflight-guard" in cmd:
         return True
     if redirect:
         return True
@@ -486,6 +487,16 @@ def approve(path):
     print(f"Approved: {os.path.realpath(path)}")
 
 
+def unapprove(path):
+    """Remove the approval for exactly this folder (parents are not touched)."""
+    marker = os.path.join(APPROVED_DIR, root_key(path))
+    if os.path.exists(marker):
+        os.remove(marker)
+        print(f"Approval removed: {os.path.realpath(path)}")
+    else:
+        print(f"No approval found for: {os.path.realpath(path)}")
+
+
 def block(msg):
     sys.stderr.write(msg)
     return 2
@@ -494,6 +505,9 @@ def block(msg):
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--approve":
         approve(sys.argv[2])
+        return 0
+    if len(sys.argv) >= 3 and sys.argv[1] == "--unapprove":
+        unapprove(sys.argv[2])
         return 0
 
     try:
