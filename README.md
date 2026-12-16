@@ -28,7 +28,7 @@ Download or clone this repo, open a **normal terminal** (not inside Claude Code)
 .\install.ps1
 ```
 
-You need Python 3 (the guard is a small Python script). The installer:
+You need Python 3 (the guard is a small Python script). Optional extra caution: add `--with-ask-rules` (Windows: `-WithAskRules`) to also make Claude **ask first** before `npm install`, `npm run`, `npx`, `pnpm`, `yarn`, `bun` and `pip install`, even in your own projects. It is off by default because the guard already blocks unchecked folders and the extra prompts can get tiresome. The installer:
 - copies the skill to `~/.claude/skills/preflight-check` and the guard to `~/.claude/hooks/`,
 - **merges** into `~/.claude/settings.json` (it never overwrites your settings) after saving a backup in `~/.claude/preflight-backups/`,
 - refuses to continue if your settings file is not valid JSON,
@@ -71,7 +71,7 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 
 ## Tested status
 
-- **macOS:** 41 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
+- **macOS:** 43 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
 - **Windows:** **untested on a real machine.** The PowerShell installer and the Windows hook command have not been run on Windows yet.
 - **Linux:** untested on a real machine.
 - Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).

@@ -90,6 +90,24 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["hooks"][0]["onFailure"], "block")
 
+    def test_ask_rules_are_off_by_default_and_opt_in(self):
+        self.assertEqual(self.run_inst()[0], 0)
+        data = json.load(open(self.settings))
+        self.assertNotIn("ask", data["permissions"])             # none added by default
+        self.assertIn("Bash(*preflight-guard.py --approve*)", data["permissions"]["deny"])
+        code, out = self.run_inst("--with-ask-rules")            # opt in later: merged in
+        self.assertEqual(code, 0, out)
+        data = json.load(open(self.settings))
+        self.assertIn("Bash(npm install *)", data["permissions"]["ask"])
+        self.assertEqual(len(self.preflight_entries(data)), 1)
+
+    def test_dry_run_mentions_ask_rules_choice(self):
+        code, out = self.run_inst("--dry-run")
+        self.assertIn("NOT added", out)
+        self.assertNotIn("permissions.ask", out)
+        code, out = self.run_inst("--dry-run", "--with-ask-rules")
+        self.assertIn("permissions.ask", out)
+
     def test_existing_settings_are_merged_not_overwritten(self):
         original = {
             "theme": "dark",

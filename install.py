@@ -73,13 +73,13 @@ def hook_handler(claude_dir):
     return {"type": "command", "command": py, "args": [guard], "onFailure": "block"}
 
 
-def merge(data, snippet, handler):
+def merge(data, snippet, handler, with_ask=False):
     """Return (new settings, list of human-readable changes). Never removes anything
     the user already has."""
     data = copy.deepcopy(data)
     changes = []
     perms = _expect(data, "permissions", dict, "settings")
-    for key in ("ask", "deny"):
+    for key in (("ask", "deny") if with_ask else ("deny",)):
         cur = _expect(perms, key, list, "permissions")
         for rule in snippet["permissions"].get(key, []):
             if rule not in cur:
@@ -188,6 +188,9 @@ def verify_hook_command(handler):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Install the preflight kit into Claude Code's folder.")
     ap.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
+    ap.add_argument("--with-ask-rules", action="store_true",
+                    help="also add the optional 'ask first' rules for npm/npx/pnpm/yarn/bun/pip install "
+                         "(default: not added; the guard already blocks unchecked folders)")
     ap.add_argument("--claude-dir", default=os.path.join(os.path.expanduser("~"), ".claude"),
                     help="Claude Code folder (default: ~/.claude). Only change this for testing.")
     args = ap.parse_args(argv)
@@ -210,7 +213,7 @@ def main(argv=None):
         settings_path = os.path.join(claude, "settings.json")
         current = load_settings(settings_path)           # refuses on invalid JSON
         handler = hook_handler(claude)
-        merged, changes = merge(current, snippet, handler)  # refuses on odd shapes
+        merged, changes = merge(current, snippet, handler, args.with_ask_rules)  # refuses on odd shapes
 
         dst_skill = os.path.join(claude, "skills", "preflight-check")
         dst_guard = os.path.join(claude, "hooks", MARK)
@@ -254,6 +257,9 @@ def main(argv=None):
                 say("   (An 'ask' rule makes Claude ask you first, even for commands you allowed elsewhere.)")
         else:
             say("settings: already contains the preflight entries, no change")
+        if not args.with_ask_rules:
+            say("settings: the optional 'ask before npm/npx/pip install' rules are NOT added "
+                "(add them later with --with-ask-rules)")
 
         if dry:
             say("\nDry run finished. Nothing was changed.")
@@ -285,7 +291,7 @@ def main(argv=None):
         problems = []
         try:
             check = load_settings(settings_path)
-            _, left = merge(check, snippet, handler)
+            _, left = merge(check, snippet, handler, args.with_ask_rules)
             if left:
                 problems.append("settings.json does not contain every preflight entry after the merge")
         except Refuse as e:

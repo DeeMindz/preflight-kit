@@ -3,12 +3,13 @@
 #   .\install.ps1             install (backs up your settings first)
 # Run it yourself in a normal PowerShell window. The real work is in install.py.
 # NOTE: written without access to a Windows machine, so it is UNTESTED.
-param([switch]$DryRun, [string]$ClaudeDir)
+param([switch]$DryRun, [switch]$WithAskRules, [string]$ClaudeDir)
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script = Join-Path $here 'install.py'
 $extra = @()
 if ($DryRun) { $extra += '--dry-run' }
+if ($WithAskRules) { $extra += '--with-ask-rules' }
 if ($ClaudeDir) { $extra += @('--claude-dir', $ClaudeDir) }
 
 $candidates = @(@('py', '-3'), @('python'), @('python3'))

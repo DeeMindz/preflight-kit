@@ -83,7 +83,7 @@ Open a **normal terminal** (not inside Claude Code) in the folder of this repo.
 .\install.ps1
 ```
 
-The installer copies the skill and the guard, **merges** (never overwrites) the settings after saving a backup in `.claude/preflight-backups/`, refuses to continue if your settings file is broken, then tests the guard and prints how to undo. Then restart Claude Code and type `/hooks`.
+The installer copies the skill and the guard (add `--with-ask-rules` / `-WithAskRules` if you also want the optional "ask first" prompts), **merges** (never overwrites) the settings after saving a backup in `.claude/preflight-backups/`, refuses to continue if your settings file is broken, then tests the guard and prints how to undo. Then restart Claude Code and type `/hooks`.
 
 Skip to [Step 4: Approve folders yourself](#step-4-approve-folders-yourself-after-the-check).
 
@@ -132,7 +132,7 @@ This edits your Claude settings file: `~/.claude/settings.json` (Mac/Linux) or `
 
 What the pieces do:
 
-- `ask` rules: Claude must **ask you** before installing or running these, even in projects you trust.
+- `ask` rules (**optional**): Claude must **ask you** before installing or running these, even in projects you trust. The installer leaves them out unless you add `--with-ask-rules` (Windows: `-WithAskRules`), because they cause a lot of prompts and the guard already does the main job. If you merge by hand, you can delete the whole `ask` list.
 - `deny` rules: Claude can never read your SSH keys, AWS keys or npm token, and can never approve a folder or edit the guard, its approvals or your Claude settings.
 - `hooks`: switches the guard on, for commands **and** file writes.
 - `"onFailure": "block"` (inside the hook): if the guard can't start (for example Python is missing), the action is blocked instead of silently allowed. Needs Claude Code 2.1.295 or newer.
@@ -174,7 +174,9 @@ Open VS Code, press `Ctrl+Shift+P` (Mac: `⌘⇧P`), type **Preferences: Open Us
 ```
 
 - Workspace Trust is VS Code's "do I trust the author of this folder?" gate. When it asks, choose **Restricted Mode / "No, I don't trust the authors"** for anything you didn't write. Restricted Mode stops tasks and many extensions from running.
-- `task.allowAutomaticTasks: off` blocks `runOn: folderOpen` auto-run tasks.
+- `task.allowAutomaticTasks: off` blocks `runOn: folderOpen` auto-run tasks. (In current VS Code this is already the default, and the docs say automatic tasks never run in a folder you haven't trusted. Setting it explicitly keeps it off even if a default changes.)
+- These setting names and values were checked against VS Code 1.151.0 (December 2026). If a future version renames one, VS Code's Settings screen will show the current name when you search "workspace trust".
+- Restricted Mode also switches off terminals, debugging and extensions that haven't opted in. Whether the Claude Code extension itself works in a folder you haven't trusted is not confirmed here; test it.
 - Claude Code asks a similar *"Do you trust this folder?"* question the first time. Say **No** until you've audited it.
 
 ### Step 6: Safe habits (free, and the most powerful)
