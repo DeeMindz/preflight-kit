@@ -1,0 +1,45 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(npm install *)",
+      "Bash(npm i *)",
+      "Bash(npm ci*)",
+      "Bash(npm run *)",
+      "Bash(npx *)",
+      "Bash(pnpm *)",
+      "Bash(yarn *)",
+      "Bash(bun *)",
+      "Bash(pip install *)",
+      "Bash(pip3 install *)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.npmrc)",
+      "Bash(*preflight-guard.py --approve*)",
+      "Write(~/.claude/preflight-approved/**)",
+      "Edit(~/.claude/preflight-approved/**)",
+      "Write(~/.claude/hooks/**)",
+      "Edit(~/.claude/hooks/**)",
+      "Write(~/.claude/settings.json)",
+      "Edit(~/.claude/settings.json)",
+      "Write(~/.claude/settings.local.json)",
+      "Edit(~/.claude/settings.local.json)",
+      "Write(~/.claude/preflight-own-origins)",
+      "Edit(~/.claude/preflight-own-origins)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/hooks/preflight-guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

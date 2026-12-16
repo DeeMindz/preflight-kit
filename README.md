@@ -1,0 +1,97 @@
+# Preflight: don't let Claude Code run a booby-trapped project
+
+AI coding tools run `npm install` and `npm run dev` in seconds. A project sent to you can hide code in places that run **by themselves** (config files, "image" files that are really scripts, tasks that fire when you open the folder). Preflight makes Claude Code **check first and run second**.
+
+It has three parts:
+
+| Part | What it does |
+|---|---|
+| **Skill** (`preflight-check`) | Teaches Claude to audit an unfamiliar project **read-only** and report what it finds. |
+| **Guard** (a hook) | **Blocks** Claude from running or installing code in a folder you haven't approved. Enforced by Claude Code itself, not by Claude's memory. |
+| **Settings** | Permission prompts, and rules so Claude cannot approve folders or edit the guard. |
+
+You approve a folder yourself, in your own terminal, after the audit. Claude cannot do it for you.
+
+## Install (about a minute)
+
+Download or clone this repo, open a **normal terminal** (not inside Claude Code) in the repo folder, and first preview:
+
+**macOS / Linux**
+```bash
+./install.sh --dry-run     # shows what would change, changes nothing
+./install.sh               # installs
+```
+
+**Windows (PowerShell)**
+```powershell
+.\install.ps1 -DryRun
+.\install.ps1
+```
+
+You need Python 3 (the guard is a small Python script). The installer:
+- copies the skill to `~/.claude/skills/preflight-check` and the guard to `~/.claude/hooks/`,
+- **merges** into `~/.claude/settings.json` (it never overwrites your settings) after saving a backup in `~/.claude/preflight-backups/`,
+- refuses to continue if your settings file is not valid JSON,
+- checks that the guard really blocks and allows the right commands, then tells you how to undo.
+
+Then restart Claude Code, type `/hooks` to confirm `preflight-guard` is listed, and ask Claude to list its skills.
+
+## How it works day to day
+
+1. Open an unfamiliar project and say: **"Run the preflight check on this project."**
+2. Claude reads and searches only, then reports: verdict, exact files, exact fix.
+3. If you try to build or run first, the guard **blocks** the command and sends Claude back to the check.
+4. When you're happy, approve the folder yourself:
+   ```bash
+   python3 ~/.claude/hooks/preflight-guard.py --approve "/path/to/project"
+   ```
+   (Windows: `python "$HOME/.claude/hooks/preflight-guard.py" --approve "C:\path\to\project"`)
+
+Your own git projects are not blocked. Reading commands (`ls`, `cat`, `grep`, `Get-Content` ...) are never blocked.
+
+Optional: list your own repos in `~/.claude/preflight-own-origins` (one text per line, for example `github.com/YourName/`). Then only git repos whose remotes match count as yours.
+
+## What the guard looks at
+
+- Commands that run or install code (`npm`, `node`, `python`, `pip`, `make`, shells, `./script`, `.\script.ps1`, `iex`, `powershell`, and more), including after `cd`, `--prefix`, `git -C`, pipes, `$(...)`, `env`, `sudo`.
+- The folder the command works in **and** any folder it points at.
+- Whether that folder was downloaded (macOS quarantine flag, Windows `Zone.Identifier`, Linux origin attributes), is not a git repo, or is a git repo that is not on your own list.
+- Attempts to approve a folder or change the guard's files (blocked everywhere).
+
+If a check cannot run, the folder is treated as unchecked, so the guard blocks instead of silently doing nothing.
+
+## Honest limits
+
+- This **reduces risk, it does not remove it.** A clever attacker can hide things a scan misses, and the skill cannot prove a project is safe.
+- The guard reads command *names*. It cannot see inside `python -c "..."` strings, `find -exec`, shell aliases or functions, and it does not stop commands **you** type in your own terminal.
+- It only protects tools that read `~/.claude` (Claude Code in the terminal, and the desktop app and VS Code extension if they load your user hooks; check with `/hooks`).
+- It does not protect against a project you approved and that is malicious anyway.
+
+## Tested status
+
+- **macOS:** 36 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
+- **Windows:** **untested on a real machine.** The PowerShell installer and the Windows hook command have not been run on Windows yet.
+- **Linux:** untested on a real machine.
+- Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).
+
+Run the tests yourself (they use throwaway folders and never touch your real settings):
+```bash
+python3 -B tests/test_guard.py
+python3 -B tests/test_installer.py
+```
+
+## Layout
+
+```
+install.sh  install.ps1  install.py     installers (the .sh/.ps1 call install.py)
+skill/preflight-check/SKILL.md          the audit skill (bash and PowerShell)
+hooks/preflight-guard.py                the guard
+settings-snippet.json                   settings to merge (macOS/Linux)
+settings-snippet.windows.json           settings to merge (Windows)
+tests/                                  automated tests
+docs/follower-guide.md                  plain-language guide
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
