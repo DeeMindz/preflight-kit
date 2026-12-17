@@ -204,9 +204,11 @@ def parse(cmd, ps=False):
             else:
                 # `2>&1`, `>&2` and `> /dev/null` write no file, so they are not
                 # redirects: skip them whole (they must not split the command either)
-                hm = re.match(r">{1,2}\s*(&\d+|&-|/dev/null|\$null)(?![\w/.])", cmd[i:]) if c == ">" else None
+                # ($null is only "nowhere" in PowerShell; in bash it is an ordinary variable)
+                nowhere = r"&\d+|&-|/dev/null" + (r"|\$null" if ps else "")
+                hm = re.match(r">{1,2}\s*(%s)(?![\w/.])" % nowhere, cmd[i:]) if c == ">" else None
                 if hm:
-                    if word is not None and (word.isdigit() or word == "*"):
+                    if word is not None and (word.isdigit() or (ps and word == "*")):
                         word = None      # the "2" of 2>&1
                     i += hm.end()
                     continue

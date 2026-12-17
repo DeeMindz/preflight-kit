@@ -99,6 +99,9 @@ class GuardTest(unittest.TestCase):
                 self.assertEqual(self.ps(cmd, self.own), 2)
         self.assertEqual(self.ps(r"Get-Content $HOME\.claude\settings.json 2>$null", self.own), 0)
 
+    def test_bash_redirect_to_a_variable_named_null_still_counts(self):
+        self.assertBlocked("null=~/.claude/settings.json; echo x > $null", self.own)
+
     def test_monitor_tool_is_checked(self):
         for cmd, want in (("npm run dev", 2), ("tail -f app.log", 0)):
             self.assertEqual(self.run_guard(tool_name="Monitor", cwd=self.plain,
