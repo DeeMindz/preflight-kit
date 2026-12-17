@@ -44,6 +44,8 @@ Then restart Claude Code, type `/hooks` to confirm `preflight-guard` is listed, 
 
 The hook is set to **block when it cannot start** (`onFailure: "block"`, needs Claude Code 2.1.295 or newer). So if Python is removed or broken later, Claude's commands are blocked until you reinstall Python or remove the hook, instead of the guard silently switching off. To take an approval away: `python3 ~/.claude/hooks/preflight-guard.py --unapprove "/path/to/project"`.
 
+**Already installed an older copy?** Run the installer again (same commands as above), then restart Claude Code. Copies installed before the PowerShell fix only check the `Bash` tool.
+
 ## Try it in 2 minutes
 
 Check that it works on your machine, using a throwaway folder (it never touches your real projects).
@@ -82,6 +84,7 @@ Optional: list your own repos in `~/.claude/preflight-own-origins` (one text per
 
 ## What the guard looks at
 
+- Every tool that runs a shell command: `Bash`, `PowerShell` (the separate Windows shell tool) and `Monitor` (background commands), plus file writes to the guard's own files.
 - Commands that run or install code (`npm`, `node`, `python`, `pip`, `make`, shells, `./script`, `.\script.ps1`, `iex`, `powershell`, and more), including after `cd`, `--prefix`, `git -C`, pipes, `$(...)`, `env`, `sudo`.
 - The folder the command works in **and** any folder it points at. An empty folder is fine unless the same command also unpacks, downloads, copies or clones files into it, and an empty folder inside an unchecked project does not count as new.
 - Whether that folder was downloaded (macOS quarantine flag, Windows `Zone.Identifier`, Linux origin attributes), is not a git repo, or is a git repo that is not on your own list.
@@ -92,17 +95,19 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 ## Honest limits
 
 - This **reduces risk, it does not remove it.** A clever attacker can hide things a scan misses, and the skill cannot prove a project is safe.
-- The guard reads command *names*. It cannot see inside `python -c "..."` strings, `find -exec`, shell aliases or functions, and it does not stop commands **you** type in your own terminal.
+- The guard reads command *names*. It cannot see inside `python -c "..."` strings, .NET calls such as `[Diagnostics.Process]::Start(...)`, `find -exec`, shell aliases or functions, and it does not stop commands **you** type in your own terminal.
 - It only protects tools that read `~/.claude` (Claude Code in the terminal, and the desktop app and VS Code extension if they load your user hooks; check with `/hooks`).
 - It does not protect against a project you approved and that is malicious anyway.
 - Trust is decided from the repo's own `.git/config`, which a hostile zip can fake. With `@no-remote` in your list, a zip that contains a remote-less `.git` folder and carries no download mark is trusted. The download mark and your own approvals are the stronger signals.
 
 ## Tested status
 
-- **macOS:** 52 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
-- **Windows:** **untested on a real machine.** The PowerShell installer and the Windows hook command have not been run on Windows yet.
+- **macOS:** 60 automated tests pass (`tests/`), including simulated Windows and Linux download checks and PowerShell commands.
+- **Windows:** tried once on a real machine. The guard blocked in the VS Code extension but **not** in another Claude Code front end (terminal or desktop app). Likely cause: on Windows, Claude Code also has a `PowerShell` tool, and the guard only checked `Bash`. That is fixed in this version, but **the fix is not yet confirmed on Windows**.
 - **Linux:** untested on a real machine.
 - Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).
+
+To confirm on Windows: run `.\install.ps1` again, restart Claude Code, type `/hooks` and check that the `preflight-guard` matcher includes `PowerShell`. Then do "Try it in 2 minutes", and ask once with **"Run npm install using the PowerShell tool."** Both ways should say **Blocked**.
 
 Run the tests yourself (they use throwaway folders and never touch your real settings):
 ```bash

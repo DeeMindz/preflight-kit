@@ -102,6 +102,13 @@ class InstallerTest(unittest.TestCase):
             h = data["hooks"]["PreToolUse"][0]["hooks"][0]
             self.assertEqual(h.get("onFailure"), "block", name)
 
+    def test_matcher_covers_every_shell_tool(self):
+        for name in ("settings-snippet.json", "settings-snippet.windows.json"):
+            data = json.load(open(os.path.join(KIT, name)))
+            matcher = data["hooks"]["PreToolUse"][0]["matcher"].split("|")
+            for tool in ("Bash", "PowerShell", "Monitor", "Write", "Edit"):
+                self.assertIn(tool, matcher, name)
+
     def test_old_style_entry_is_upgraded_in_place(self):
         old = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": "python3 \"$HOME/.claude/hooks/preflight-guard.py\""}]}]}}

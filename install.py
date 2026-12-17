@@ -158,13 +158,15 @@ def selftest(guard_path):
             return subprocess.run([sys.executable, "-I", guard_path], input=stdin_text,
                                   capture_output=True, text=True, env=env, timeout=30).returncode
 
-        def bash(cmd):
-            return run(json.dumps({"tool_name": "Bash", "cwd": plain, "tool_input": {"command": cmd}}))
+        def bash(cmd, tool="Bash"):
+            return run(json.dumps({"tool_name": tool,"cwd": plain, "tool_input": {"command": cmd}}))
 
         for cmd, want in (("npm install", 2), ("cd . && node app.js", 2), ("ls -la", 0)):
             got = bash(cmd)
             if got != want:
                 problems.append(f"guard gave exit {got} for {cmd!r} in an unchecked folder (wanted {want})")
+        if bash("npm install", "PowerShell") != 2:
+            problems.append("guard did not block a PowerShell install in an unchecked folder")
         if run("not json") != 0:
             problems.append("guard did not ignore garbage input")
     return problems

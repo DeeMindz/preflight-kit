@@ -4,9 +4,9 @@ preflight-guard.py: blocks Claude Code from RUNNING code in a project you
 haven't checked yet.
 
 How it works
-  * Claude Code runs this before every Bash command and every file write
-    (a "PreToolUse" hook).
-  * If a Bash command would run or install code (npm, node, python, ./script,
+  * Claude Code runs this before every shell command (the Bash, PowerShell and
+    Monitor tools) and every file write (a "PreToolUse" hook).
+  * If a command would run or install code (npm, node, python, ./script,
     ...) AND the folder it works in is "unchecked", it is blocked (exit code 2)
     and Claude is told to run the preflight check first.
   * "The folder it works in" means the session folder AND any folder the
@@ -64,11 +64,14 @@ WRAPPERS = {"sudo", "doas", "env", "time", "nohup", "exec", "command", "builtin"
             "arch", "unbuffer"}
 SUDO_ARG_OPTS = {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}
 KEYWORDS = {"if", "then", "do", "else", "elif", "while", "until", "!", "{", "}"}
-CD_WORDS = {"cd", "pushd", "chdir", "set-location", "sl"}
+CD_WORDS = {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}
 # Options whose value is a folder the command works in (compared in lower case).
 DIR_FLAGS = {"--prefix", "-c", "--cwd", "--directory", "--dir", "--project",
              "--workdir", "--chdir", "--root", "--manifest-path", "--work-tree",
              "-workingdirectory", "-path", "-literalpath", "-file"}
+# Tools that run a shell command (tool_input["command"]). On Windows Claude Code has a
+# separate PowerShell tool; Monitor runs a command in the background.
+SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")
 # Commands that only read; fine to mention protected paths with.
 READONLY = {"ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "find",
             "stat", "wc", "diff", "file", "less", "more", "realpath", "shasum",
@@ -76,7 +79,9 @@ READONLY = {"ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "find",
             # Windows / PowerShell read-only
             "dir", "type", "findstr", "get-content", "get-childitem", "select-string",
             "get-item", "get-itemproperty", "get-filehash", "gci", "gc", "sls", "gi",
-            "write-output", "write-host", "set-location", "sl"}
+            "write-output", "write-host", "set-location", "sl", "push-location",
+            "get-location", "test-path", "resolve-path", "select-object", "measure-object",
+            "format-list", "format-table", "out-string"}
 SYSTEM_PREFIXES = ["/usr/", "/bin/", "/sbin/", "/opt/homebrew/", "/Library/",
                    "/System/", "/etc/", "/private/etc/", "/dev/", "/Applications/"]
 for _var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)"):
@@ -110,10 +115,16 @@ PROJECT_MARKERS = ("package.json", "pyproject.toml", "setup.py", "Makefile", "Ca
 
 
 # ---------------------------------------------------------------- parsing
-def parse(cmd):
+def parse(cmd, ps=False):
     """Split a shell command into segments of words (quote-aware).
     Segments are separated by ; & | newline ( ) backtick and $( ). Returns
-    (segments, has_redirect)."""
+    (segments, has_redirect).
+
+    ps=True reads the command as PowerShell: the backtick is the escape
+    character (a backslash is an ordinary letter, so "C:\\dir\\" ends where it
+    should), { } start a new command, and `$x = npm ...` runs npm."""
+    if ps:
+        cmd = re.sub(r"\$\{([\w:]+)\}", r"$\1", cmd)
     segs, word, quote, redirect = [[]], None, None, False
     ret = []  # inside "...$(...)..." or "...`...`...": how to get back to the quote
 
@@ -131,6 +142,15 @@ def parse(cmd):
     i, n = 0, len(cmd)
     while i < n:
         c = cmd[i]
+        if ps and c == "`" and quote != "'":
+            nxt = cmd[i + 1] if i + 1 < n else ""
+            if nxt in ("\n", "\r"):          # line continuation
+                if quote is None:
+                    flush()
+            else:
+                word = (word or "") + nxt
+            i += 2
+            continue
         if quote == "'":
             if c == "'":
                 quote = None
@@ -140,7 +160,7 @@ def parse(cmd):
             if c == '"':
                 quote = None
                 word = word or ""
-            elif c == "\\" and i + 1 < n and cmd[i + 1] in '\\"$`\n':
+            elif not ps and c == "\\" and i + 1 < n and cmd[i + 1] in '\\"$`\n':
                 word = (word or "") + cmd[i + 1]
                 i += 1
             elif c == "`":
@@ -172,21 +192,21 @@ def parse(cmd):
             elif c in "'\"":
                 quote = c
                 word = word or ""
-            elif c == "\\" and i + 1 < n and cmd[i + 1] in ' \t\\"\'$`;&|()<>\n':
+            elif not ps and c == "\\" and i + 1 < n and cmd[i + 1] in ' \t\\"\'$`;&|()<>\n':
                 # a backslash escapes only special characters, so Windows paths
                 # like C:\Users\me\app stay intact
                 word = (word or "") + cmd[i + 1]
                 i += 1
             elif c.isspace() and c != "\n":
                 flush()
-            elif c in ";&|\n()`":
+            elif c in ";&|\n()`" or (ps and c in "{}"):
                 newseg()
             else:
                 # `2>&1`, `>&2` and `> /dev/null` write no file, so they are not
                 # redirects: skip them whole (they must not split the command either)
-                hm = re.match(r">{1,2}\s*(&\d+|&-|/dev/null)(?![\w/.])", cmd[i:]) if c == ">" else None
+                hm = re.match(r">{1,2}\s*(&\d+|&-|/dev/null|\$null)(?![\w/.])", cmd[i:]) if c == ">" else None
                 if hm:
-                    if word is not None and word.isdigit():
+                    if word is not None and (word.isdigit() or word == "*"):
                         word = None      # the "2" of 2>&1
                     i += hm.end()
                     continue
@@ -195,7 +215,22 @@ def parse(cmd):
                 word = (word or "") + c
         i += 1
     flush()
+    if ps:
+        segs = [strip_assignment(s) for s in segs]
     return [s for s in segs if s], redirect
+
+
+def strip_assignment(seg):
+    """PowerShell `$x = cmd ...` / `$x=cmd ...` -> the words of cmd."""
+    while seg and seg[0].startswith("$"):
+        if len(seg) > 1 and seg[1] in ("=", "+="):
+            seg = seg[2:]
+            continue
+        m = re.match(r"^\$[\w:.]+\+?=(.*)$", seg[0])
+        if not m:
+            break
+        seg = ([m.group(1)] if m.group(1) else []) + seg[1:]
+    return seg
 
 
 def norm(tok):
@@ -235,6 +270,10 @@ def command_index(seg):
 
 
 def expand(path, base):
+    # PowerShell spellings: $env:NAME, $HOME and $PWD
+    path = re.sub(r"\$env:(\w+)", lambda m: os.environ.get(m.group(1), m.group(0)), path, flags=re.I)
+    path = re.sub(r"\$home\b", lambda m: HOME, path, flags=re.I)
+    path = re.sub(r"\$pwd\b", lambda m: base, path, flags=re.I)
     p = os.path.expanduser(os.path.expandvars(path))
     return os.path.abspath(p if os.path.isabs(p) else os.path.join(base, p))
 
@@ -645,7 +684,8 @@ def main():
         return 0
 
     try:
-        data = json.load(sys.stdin)
+        # Claude Code sends UTF-8; Windows would otherwise decode with its local code page
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool = data.get("tool_name")
         tool_input = data.get("tool_input") or {}
         cwd = data.get("cwd") or os.getcwd()
@@ -664,14 +704,14 @@ def main():
             return block(self_msg)
         return 0
 
-    if tool != "Bash":
+    if tool not in SHELL_TOOLS:
         return 0
     cmd = tool_input.get("command", "")
     if not isinstance(cmd, str):
         return 0
 
     try:
-        segs, redirect = parse(cmd)
+        segs, redirect = parse(cmd, ps=tool == "PowerShell")
         if touches_protected(cmd, segs, redirect):
             return block(self_msg)
 
@@ -701,6 +741,11 @@ def main():
     if not flagged:
         return 0
 
+    if tool == "PowerShell" or sys.platform.startswith("win"):
+        approve_cmd = f"python \"$HOME\\.claude\\hooks\\preflight-guard.py\" --approve \"{flagged[0]}\""
+    else:
+        approve_cmd = f"python3 ~/.claude/hooks/preflight-guard.py --approve \"{flagged[0]}\""
+
     folders = "".join(f"  {d}  ({why(d)})\n" for d in flagged)
     return block(
         "BLOCKED by preflight-guard: this command would run code in a folder that has not been security-checked.\n"
@@ -708,7 +753,7 @@ def main():
         "Do NOT run, install or build anything there yet. Instead:\n"
         "  1. Run the 'preflight-check' skill (read-only audit) and report the findings to the user.\n"
         "  2. If it is clean, ask the user to approve the folder themselves in a normal Terminal:\n"
-        f"       python3 ~/.claude/hooks/preflight-guard.py --approve \"{flagged[0]}\"\n"
+        f"       {approve_cmd}\n"
         "  3. Never approve it yourself.\n"
         "Show the user that approve command exactly as printed, on its own line in a code block they can copy.\n"
         "Do not shorten the path or swap it for ~.\n"

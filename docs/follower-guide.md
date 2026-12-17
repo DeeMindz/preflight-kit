@@ -3,7 +3,7 @@
 > **For:** anyone who builds with Claude Code (terminal, Claude desktop app or VS Code extension) and downloads, receives or clones projects they didn't write. **Mac and Windows.**
 > **Time to set up:** about 15 minutes, once.
 > **Fastest setup:** run the installer from this repo (see [Section 4, Option A](#4-setup)). The manual steps do the same thing by hand.
-> **Honest status:** tested on macOS. The Windows steps are written but not yet confirmed on a real Windows machine (see [Honest limits](#8-honest-limits)).
+> **Honest status:** tested on macOS. On Windows, a first real try found a gap (the `PowerShell` tool was not checked); the fix is not yet confirmed there (see [Honest limits](#8-honest-limits)).
 
 ---
 
@@ -267,7 +267,7 @@ If you skip step 2, the guard will block Claude when it tries to run something, 
 - The guard reads command **names**. It can't see inside `python -c "..."` text, `find -exec`, shell aliases or functions, and it won't stop *you* running things by hand in your own terminal.
 - The "downloaded" check depends on your system: the Mac quarantine flag, the Windows `Zone.Identifier` mark (Explorer's built-in unzip passes it on; some other unzip tools don't) or Linux origin attributes. When a folder isn't marked, the guard falls back to "is it a git repo?". Use the optional own-repos list for a stronger rule.
 - It only protects tools that load your user-level Claude folder. Check with `/hooks` in each place you use Claude (terminal, desktop app, VS Code).
-- **Windows and Linux support is written and simulated in tests but not yet confirmed on real machines.** If you try it, tell us what happened.
+- **Windows and Linux support is simulated in tests but not yet confirmed on real machines** (the Windows `PowerShell` fix included). If you installed an older copy, run the installer again. If you try it, tell us what happened.
 - Real safety = layers + the habit: **read first, run second.**
 
 ---
