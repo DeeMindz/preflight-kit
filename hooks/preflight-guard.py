@@ -710,6 +710,8 @@ def main():
         "  2. If it is clean, ask the user to approve the folder themselves in a normal Terminal:\n"
         f"       python3 ~/.claude/hooks/preflight-guard.py --approve \"{flagged[0]}\"\n"
         "  3. Never approve it yourself.\n"
+        "Show the user that approve command exactly as printed, on its own line in a code block they can copy.\n"
+        "Do not shorten the path or swap it for ~.\n"
         "Tell the user in plain words: if they made this folder themselves, the approve command above\n"
         "is a one-time step. A brand-new EMPTY folder, and a git repo whose origin is theirs, are never blocked.\n"
     )
