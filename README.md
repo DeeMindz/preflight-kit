@@ -129,12 +129,10 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 
 ## Tested status
 
-- **macOS:** 60 automated tests pass (`tests/`), including simulated Windows and Linux download checks and PowerShell commands.
-- **Windows:** tried once on a real machine. The guard blocked in the VS Code extension but **not** in another Claude Code front end (terminal or desktop app). Likely cause: on Windows, Claude Code also has a `PowerShell` tool, and the guard only checked `Bash`. That is fixed in this version, but **the fix is not yet confirmed on Windows**.
+- **macOS:** 61 automated tests pass (`tests/`), including simulated Windows and Linux download checks and PowerShell commands.
+- **Windows:** confirmed on one real machine (December 2026). With the latest version, the guard blocked in both Claude Code front ends tried there, including the VS Code extension. Older copies only checked the `Bash` tool and missed one of them, so run the installer again if you have one.
 - **Linux:** untested on a real machine.
-- Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).
-
-To confirm on Windows: run `.\install.ps1` again, restart Claude Code, type `/hooks` and check that the `preflight-guard` matcher includes `PowerShell`. Then do "Try it in 2 minutes", and ask once with **"Run npm install using the PowerShell tool."** Both ways should say **Blocked**.
+- Not every Claude Code front end has been tried on every system: check yours with "Try it in 2 minutes".
 
 Run the tests yourself (they use throwaway folders and never touch your real settings):
 ```bash
