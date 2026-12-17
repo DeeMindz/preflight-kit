@@ -193,6 +193,32 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.run_guard(args=["--unapprove", self.other_plain], stdin_text=""), 0)
         self.assertBlocked("npm install", cwd=self.other_plain)
 
+    @unittest.skipUnless(MAC, "macOS folders ignore letter case")
+    def test_approval_ignores_letter_case_of_the_path(self):
+        d = self.mk("case_check")
+        with open(os.path.join(d, "app.js"), "w") as f:
+            f.write("harmless placeholder\n")
+        self.assertBlocked("npm install", cwd=d)
+        # approved with a differently spelled path (like $HOME vs the folder's real spelling)
+        self.assertEqual(self.run_guard(args=["--approve", d.upper()], stdin_text=""), 0)
+        self.assertAllowed("npm install", cwd=d)
+        self.assertEqual(self.run_guard(args=["--unapprove", d], stdin_text=""), 0)
+        self.assertBlocked("npm install", cwd=d)
+
+    def test_old_case_sensitive_approvals_still_work(self):
+        import hashlib
+        d = self.mk("legacy_approval")
+        with open(os.path.join(d, "app.js"), "w") as f:
+            f.write("harmless placeholder\n")
+        marker_dir = os.path.join(self.home, ".claude", "preflight-" + "approved")
+        os.makedirs(marker_dir, exist_ok=True)
+        marker = os.path.join(marker_dir, hashlib.sha1(os.path.realpath(d).encode()).hexdigest())
+        open(marker, "w").write(d + "\n")
+        try:
+            self.assertAllowed("npm install", cwd=d)
+        finally:
+            os.remove(marker)
+
     def test_claude_cannot_unapprove_or_approve(self):
         g = "~/.claude/hooks/preflight-guard.py"
         for flag in ("--approve", "--unapprove"):

@@ -301,6 +301,16 @@ def candidate_dirs(seg, eff):
 
 # ---------------------------------------------------------------- folder checks
 def root_key(path):
+    """Name of the approval marker for a folder. macOS and Windows ignore letter case in
+    paths (/Users/Me and /Users/me are the same folder), so the key ignores it too."""
+    p = os.path.realpath(path)
+    if sys.platform == "darwin" or sys.platform.startswith("win"):
+        p = p.lower()
+    return hashlib.sha1(p.encode()).hexdigest()
+
+
+def legacy_key(path):
+    """The older, case-sensitive marker name. Still honoured so old approvals keep working."""
     return hashlib.sha1(os.path.realpath(path).encode()).hexdigest()
 
 
@@ -308,7 +318,8 @@ def approved(path):
     # A folder is approved if it, or any parent folder, was approved.
     p = os.path.realpath(path)
     while True:
-        if os.path.exists(os.path.join(APPROVED_DIR, root_key(p))):
+        if (os.path.exists(os.path.join(APPROVED_DIR, root_key(p)))
+                or os.path.exists(os.path.join(APPROVED_DIR, legacy_key(p)))):
             return True
         parent = os.path.dirname(p)
         if parent == p:
@@ -608,9 +619,13 @@ def approve(path):
 
 def unapprove(path):
     """Remove the approval for exactly this folder (parents are not touched)."""
-    marker = os.path.join(APPROVED_DIR, root_key(path))
-    if os.path.exists(marker):
-        os.remove(marker)
+    removed = False
+    for key in {root_key(path), legacy_key(path)}:
+        marker = os.path.join(APPROVED_DIR, key)
+        if os.path.exists(marker):
+            os.remove(marker)
+            removed = True
+    if removed:
         print(f"Approval removed: {os.path.realpath(path)}")
     else:
         print(f"No approval found for: {os.path.realpath(path)}")
