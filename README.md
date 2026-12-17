@@ -46,6 +46,33 @@ The hook is set to **block when it cannot start** (`onFailure: "block"`, needs C
 
 **Already installed an older copy?** Run the installer again (same commands as above), then restart Claude Code. Copies installed before the PowerShell fix only check the `Bash` tool.
 
+## Not used to a terminal? Ask Claude Code to install it
+
+Works in VS Code (with the Claude Code extension), the Claude desktop app (Code tab) and the Claude Code terminal.
+
+1. Get the kit from **this repo only**: green **Code** button, **Download ZIP**, then unzip it.
+2. Open the unzipped folder (the one that contains `install.py`) in VS Code or Claude Code.
+3. Copy this whole message and send it:
+
+```text
+Install the preflight kit in this folder for me. I am not used to the terminal, so explain in plain words.
+
+1. First read README.md, install.py and hooks/preflight-guard.py. Tell me in a few lines what the installer will change, and stop if anything looks harmful.
+2. Check that Python 3 is installed. If it is missing, tell me how to get it and wait.
+3. Run the preview only: on Windows .\install.ps1 -DryRun, on Mac or Linux ./install.sh --dry-run. Show me the result and wait for my yes.
+4. After my yes, run the same command without the dry-run option.
+5. Only use the installer. Do not edit my settings files or copy guard files by hand, and do not approve any folder.
+6. If something is blocked or fails, stop. Show me the message and the exact command I should run myself.
+7. When it is done, tell me to restart and how to check that it works.
+```
+
+4. Say **yes** when it shows you the preview, and allow the command if asked.
+5. **Restart** VS Code or Claude Code, then do [Try it in 2 minutes](#try-it-in-2-minutes) below. Seeing **Blocked** is how you know it is really on.
+
+**Updating** an older copy: download the ZIP again and send the same message. If the guard you already have blocks the installer, that is it doing its job: run the command yourself as shown under Install.
+
+Running the installer yourself in a terminal is still the safer way, because the agent is then not involved in setting up its own guard.
+
 ## Try it in 2 minutes
 
 Check that it works on your machine, using a throwaway folder (it never touches your real projects).

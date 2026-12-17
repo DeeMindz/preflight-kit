@@ -14,7 +14,8 @@ Safety
   * Nothing is changed if your existing settings.json is not valid JSON.
   * Every file it replaces is first copied to <claude dir>/preflight-backups/<time>/
   * --dry-run shows what would happen and changes nothing.
-  * Run it yourself in a normal terminal. Never ask Claude to run it for you.
+  * Safest run by yourself in a normal terminal (the README also has an
+    ask-Claude-Code option for people who do not use one).
 
 Usage
   ./install.sh [--dry-run]            (macOS / Linux)

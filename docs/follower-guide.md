@@ -65,6 +65,8 @@ Use all three. Skill = brain, guard = seatbelt, settings = airbags.
 
 ## 4. Setup
 
+Not used to a terminal? The [README](../README.md#not-used-to-a-terminal-ask-claude-code-to-install-it) has a message you can copy so Claude Code installs it with you.
+
 You need **Python 3** installed (the guard is a small Python script). Check in a terminal: `python3 --version` (Mac) or `python --version` (Windows). If missing, install it from python.org.
 
 Open a **normal terminal** (not inside Claude Code) in the folder of this repo.
