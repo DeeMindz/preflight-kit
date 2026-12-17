@@ -124,7 +124,7 @@ Copy-Item hooks\preflight-guard.py "$HOME\.claude\hooks\"
 3. Is that folder **downloaded** (Mac quarantine flag, Windows `Zone.Identifier` mark), **not a git repo**, or a git repo that isn't yours?
 4. Have *you* approved it?
 
-If it's an unchecked folder, the command is **blocked** and Claude is told to run the audit first. If the guard can't tell, it blocks (it never quietly lets things through).
+If it's an unchecked folder, the command is **blocked** and Claude is told to run the audit first. The message names the reason (downloaded, not a git repo, or a remote that is not yours). A brand-new **empty** folder is never blocked, so starting your own project is smooth. If the guard can't tell, it blocks (it never quietly lets things through).
 
 #### Step 3: Turn the guard on and add permission prompts
 
@@ -158,7 +158,7 @@ python "$HOME\.claude\hooks\preflight-guard.py" --approve "C:\path\to\the\projec
 
 Approving a folder also approves everything inside it. To take an approval away again: `python3 ~/.claude/hooks/preflight-guard.py --unapprove "/path/to/project"` (Windows: `python "$HOME\.claude\hooks\preflight-guard.py" --unapprove "C:\path\to\project"`).
 
-**Optional: tell the guard which repos are yours.** Create `~/.claude/preflight-own-origins` (Windows: `%USERPROFILE%\.claude\preflight-own-origins`) with one line per trusted owner, for example `github.com/YourName/`. Then a git repo only counts as yours if every remote matches a line. Add the line `@no-remote` to also trust local repos with no remote. Without this file, any git repo counts as yours (so a repo you merely cloned from a stranger would not be gated unless it was downloaded).
+**Optional: tell the guard which repos are yours.** Create `~/.claude/preflight-own-origins` (Windows: `%USERPROFILE%\.claude\preflight-own-origins`) with one line per trusted owner, for example `github.com/YourName/`. Then a git repo only counts as yours if its `origin` matches a line (extra remotes like `upstream` in a fork are ignored; with no `origin`, every remote has to match). Add the line `@no-remote` to also trust local repos with no remote (the installer's `--own-origin` option writes this file for you, `@no-remote` included). Without this file, any git repo counts as yours (so a repo you merely cloned from a stranger would not be gated unless it was downloaded).
 
 ### Step 5: VS Code settings (same on Mac and Windows)
 

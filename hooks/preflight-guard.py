@@ -83,8 +83,30 @@ for _var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)"):
     if os.environ.get(_var):
         SYSTEM_PREFIXES.append(os.path.normcase(os.environ[_var]).rstrip("\\/") + os.sep)
 SYSTEM_PREFIXES = tuple(SYSTEM_PREFIXES)
+# A command that mentions one of these (and is not read-only) is treated as an
+# attempt to change the guard. "preflight-guard" alone is only counted when the
+# command also mentions ".claude", so ordinary `git add hooks/preflight-guard.py`
+# inside the kit's own repo is not blocked.
 PROTECTED_WORDS = ("preflight-approved", ".claude/hooks", ".claude/settings",
-                   "preflight-own-origins", "preflight-guard")
+                   "preflight-own-origins")
+WEAK_PROTECTED_WORDS = ("preflight-guard",)
+# A brand-new EMPTY folder is safe to start a project in, unless the same command
+# also brings files into it (unpack, download, copy, clone ...).
+FETCHERS = {"unzip", "tar", "bsdtar", "curl", "wget", "cp", "mv", "rsync", "ditto",
+            "7z", "7za", "7zr", "unrar", "gunzip", "bunzip2", "unxz", "xz", "gzip",
+            "tee", "install", "ln", "scp", "sftp", "ftp", "aria2c", "gh", "hg", "svn",
+            "pbpaste", "dd", "cpio", "pax", "hdiutil", "degit",
+            # Windows / PowerShell
+            "expand-archive", "invoke-webrequest", "iwr", "invoke-restmethod", "irm",
+            "copy", "move", "xcopy", "robocopy", "copy-item", "move-item",
+            "start-bitstransfer", "certutil", "bitsadmin"}
+GIT_FETCH = {"clone", "pull", "fetch", "submodule", "archive", "apply", "am", "lfs",
+             "subtree", "read-tree"}
+# Files that make a folder look like a project. An empty folder INSIDE an unchecked
+# project is not "fresh" (npm looks upward for the nearest package.json).
+PROJECT_MARKERS = ("package.json", "pyproject.toml", "setup.py", "Makefile", "Cargo.toml",
+                   "go.mod", "requirements.txt", "Gemfile", "composer.json", "pom.xml",
+                   "build.gradle", "pnpm-workspace.yaml", "deno.json")
 
 
 # ---------------------------------------------------------------- parsing
@@ -160,6 +182,14 @@ def parse(cmd):
             elif c in ";&|\n()`":
                 newseg()
             else:
+                # `2>&1`, `>&2` and `> /dev/null` write no file, so they are not
+                # redirects: skip them whole (they must not split the command either)
+                hm = re.match(r">{1,2}\s*(&\d+|&-|/dev/null)(?![\w/.])", cmd[i:]) if c == ">" else None
+                if hm:
+                    if word is not None and word.isdigit():
+                        word = None      # the "2" of 2>&1
+                    i += hm.end()
+                    continue
                 if c == ">":
                     redirect = True
                 word = (word or "") + c
@@ -417,6 +447,24 @@ def git_config_path(root):
         return None
 
 
+def remote_urls(cfg_text):
+    """{remote name: [urls]} read straight from the config text (git is never run
+    inside a folder that may be hostile)."""
+    remotes, cur = {}, None
+    for line in cfg_text.splitlines():
+        m = re.match(r'^\s*\[\s*remote\s+"([^"]*)"\s*\]', line)
+        if m:
+            cur = m.group(1)
+            remotes.setdefault(cur, [])
+        elif re.match(r"^\s*\[", line):
+            cur = None
+        elif cur is not None:
+            u = re.match(r"^\s*url\s*=\s*(.+?)\s*$", line, flags=re.I)
+            if u:
+                remotes[cur].append(u.group(1))
+    return remotes
+
+
 def own_repo(path):
     root = git_root(path)
     if root is None:
@@ -427,22 +475,80 @@ def own_repo(path):
         pats = [l.strip() for l in open(OWN_ORIGINS_FILE).read().splitlines()
                 if l.strip() and not l.strip().startswith("#")]
         cfg = git_config_path(root)
-        urls = re.findall(r"^\s*url\s*=\s*(.+?)\s*$", open(cfg).read(), flags=re.M) if cfg else []
+        remotes = remote_urls(open(cfg).read()) if cfg else {}
     except Exception:
         return False
+    # "origin" decides. Extra remotes (for example "upstream" in a fork) are ignored.
+    # With no origin, every remote has to match.
+    urls = remotes.get("origin") or [u for us in remotes.values() for u in us]
     if not urls:
         return "@no-remote" in pats
     texts = [p.lower() for p in pats if p != "@no-remote"]
     return all(any(t in u.lower() for t in texts) for u in urls)
 
 
-def unchecked(path):
+def is_empty(path):
+    try:
+        names = [n for n in os.listdir(os.path.realpath(path)) if n != ".DS_Store"]
+        return not names
+    except Exception:
+        return False
+
+
+def fresh(path):
+    """A brand-new empty folder that is not a download and not inside an unchecked project."""
+    if not is_empty(path) or downloaded(path):
+        return False
+    home = os.path.normcase(os.path.realpath(HOME))
+    p = os.path.dirname(os.path.realpath(path))
+    while True:
+        if os.path.normcase(p) == home:
+            break
+        if any(os.path.exists(os.path.join(p, m)) for m in PROJECT_MARKERS) and unchecked(p):
+            return False
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return True
+
+
+def content_bringing(segs):
+    """True if the command unpacks, downloads, copies or clones files (so an empty
+    folder may not stay empty by the time the next step runs)."""
+    for seg in segs:
+        i = command_index(seg)
+        if i is None:
+            continue
+        name = norm(seg[i])
+        if name in FETCHERS:
+            return True
+        if name == "git" and any(t.lower() in GIT_FETCH for t in seg[i + 1:]):
+            return True
+    return False
+
+
+def unchecked(path, fresh_ok=False):
     try:
         if approved(path):
+            return False
+        if fresh_ok and fresh(path):
             return False
         return downloaded(path) or not own_repo(path)
     except Exception:
         return True  # if anything fails, treat as unchecked
+
+
+def why(path):
+    """A plain-words reason, for the block message."""
+    try:
+        if downloaded(path):
+            return "it was downloaded"
+        if git_root(path) is None:
+            return "it is not a git repo"
+        return "its git remote is not on your own list"
+    except Exception:
+        return "the check could not run"
 
 
 # ---------------------------------------------------------------- protected files
@@ -461,7 +567,8 @@ def protected_path(path):
 def touches_protected(cmd, segs, redirect):
     """True if a command mentions the guard's own files in a way that could change them."""
     flat = cmd.replace("\\", "/").lower()
-    if not any(w in flat for w in PROTECTED_WORDS):
+    weak = any(w in flat for w in WEAK_PROTECTED_WORDS) and ".claude" in flat
+    if not weak and not any(w in flat for w in PROTECTED_WORDS):
         return False
     if ("--approve" in cmd or "--unapprove" in cmd) and "preflight-guard" in cmd:
         return True
@@ -477,6 +584,18 @@ def touches_protected(cmd, segs, redirect):
         if name == "find" and any(t in ("-delete", "-exec", "-execdir", "-ok") for t in seg):
             return True
     return False
+
+
+def in_protected_dir(path):
+    """True if a command would run INSIDE the guard's own folders (a `cd` into them
+    must not be a way around the word check)."""
+    try:
+        p = os.path.normcase(os.path.realpath(path))
+    except Exception:
+        return True
+    claude = os.path.normcase(os.path.realpath(CLAUDE_DIR))
+    return (p == claude or p.startswith(os.path.join(claude, "hooks"))
+            or p.startswith(os.path.join(claude, "preflight-approved")))
 
 
 # ---------------------------------------------------------------- main
@@ -542,10 +661,13 @@ def main():
             return block(self_msg)
 
         eff, flagged = cwd, []
+        fresh_ok = not content_bringing(segs)
         for seg in segs:
             i = command_index(seg)
             if i is None:
                 continue
+            if norm(seg[i]) not in READONLY and norm(seg[i]) not in CD_WORDS and in_protected_dir(eff):
+                return block(self_msg)
             if norm(seg[i]) in CD_WORDS:
                 args = [t for t in seg[i + 1:]
                         if not t.startswith("-") and t.lower() != "/d"]
@@ -555,7 +677,7 @@ def main():
                 continue
             if risky_segment(seg, i, eff):
                 for d in candidate_dirs(seg, eff):
-                    if d not in flagged and unchecked(d):
+                    if d not in flagged and unchecked(d, fresh_ok):
                         flagged.append(d)
     except Exception:
         return block("BLOCKED by preflight-guard: could not analyse this command safely.\n"
@@ -564,7 +686,7 @@ def main():
     if not flagged:
         return 0
 
-    folders = "".join(f"  {d}\n" for d in flagged)
+    folders = "".join(f"  {d}  ({why(d)})\n" for d in flagged)
     return block(
         "BLOCKED by preflight-guard: this command would run code in a folder that has not been security-checked.\n"
         f"Folder(s):\n{folders}"
@@ -573,6 +695,8 @@ def main():
         "  2. If it is clean, ask the user to approve the folder themselves in a normal Terminal:\n"
         f"       python3 ~/.claude/hooks/preflight-guard.py --approve \"{flagged[0]}\"\n"
         "  3. Never approve it yourself.\n"
+        "Tell the user in plain words: if they made this folder themselves, the approve command above\n"
+        "is a one-time step. A brand-new EMPTY folder, and a git repo whose origin is theirs, are never blocked.\n"
     )
 
 

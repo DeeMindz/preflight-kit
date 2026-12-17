@@ -147,6 +147,8 @@ def selftest(guard_path):
         home = os.path.realpath(tmp)
         plain = os.path.join(home, "plain")
         os.makedirs(plain)
+        with open(os.path.join(plain, "app.js"), "w") as f:   # not empty, so it counts as unchecked
+            f.write("placeholder\n")
         env = {"HOME": home, "USERPROFILE": home, "PATH": os.environ.get("PATH", ""),
                "PYTHONDONTWRITEBYTECODE": "1"}
         if os.environ.get("SystemRoot"):
@@ -174,6 +176,8 @@ def verify_hook_command(handler):
         return None
     with tempfile.TemporaryDirectory(prefix="preflight-hookcheck-") as tmp:
         plain = os.path.realpath(tmp)
+        with open(os.path.join(plain, "app.js"), "w") as f:   # not empty, so it counts as unchecked
+            f.write("placeholder\n")
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         def run(cmd):
             payload = json.dumps({"tool_name": "Bash", "cwd": plain, "tool_input": {"command": cmd}})
@@ -191,6 +195,10 @@ def main(argv=None):
     ap.add_argument("--with-ask-rules", action="store_true",
                     help="also add the optional 'ask first' rules for npm/npx/pnpm/yarn/bun/pip install "
                          "(default: not added; the guard already blocks unchecked folders)")
+    ap.add_argument("--own-origin", action="append", default=[], metavar="TEXT",
+                    help="tell the guard which git repos are yours, for example github.com/YourName/ "
+                         "(can be repeated). Creates ~/.claude/preflight-own-origins with these lines plus "
+                         "@no-remote (repos with no remote yet). Never overwrites an existing file.")
     ap.add_argument("--claude-dir", default=os.path.join(os.path.expanduser("~"), ".claude"),
                     help="Claude Code folder (default: ~/.claude). Only change this for testing.")
     args = ap.parse_args(argv)
@@ -261,6 +269,15 @@ def main(argv=None):
             say("settings: the optional 'ask before npm/npx/pip install' rules are NOT added "
                 "(add them later with --with-ask-rules)")
 
+        own_path = os.path.join(claude, "preflight-own-origins")
+        own_lines = [t.strip() for t in args.own_origin if t.strip()]
+        if own_lines:
+            if os.path.exists(own_path):
+                say(f"own repos: {own_path} already exists, left as it is")
+                own_lines = []
+            else:
+                say(f"own repos: {verb}create {own_path} with: " + ", ".join(own_lines + ["@no-remote"]))
+
         if dry:
             say("\nDry run finished. Nothing was changed.")
             return 0
@@ -285,6 +302,10 @@ def main(argv=None):
             os.chmod(dst_guard, 0o755)
         if changes:
             write_json_atomic(settings_path, merged)
+        if own_lines:
+            with open(own_path, "w", encoding="utf-8") as f:
+                f.write("# Git repos that count as yours (one text per line, matched against the remote url).\n")
+                f.write("\n".join(own_lines + ["@no-remote"]) + "\n")
 
         # ---- verify
         say("\nChecking the install ...")
@@ -334,8 +355,10 @@ def main(argv=None):
         say("  2. Type /hooks and confirm preflight-guard is listed; ask Claude to list its skills and look for preflight-check.")
         say("  3. When the preflight check says a folder is clean, approve it YOURSELF in a normal terminal:")
         say(f'       {"python" if IS_WIN else "python3"} "{dst_guard}" --approve "<folder>"')
-        say("  4. Optional: list your own repos in ~/.claude/preflight-own-origins (one text per line,")
-        say("     for example github.com/YourName/) so only those git repos count as yours.")
+        say("  4. Brand-new EMPTY folders and your own git repos are never blocked. Anything else that is not a")
+        say("     git repo of yours is blocked until you approve it (step 3).")
+        say("  5. Optional: run the installer again with --own-origin github.com/YourName/ so that only")
+        say("     git repos with your remote (or no remote yet) count as yours.")
         return 2 if problems else 0
 
     except Refuse as e:

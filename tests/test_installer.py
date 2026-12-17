@@ -44,6 +44,28 @@ class InstallerTest(unittest.TestCase):
                 if any("preflight-guard.py" in json.dumps(h) for h in e["hooks"])]
 
     # ---------------------------------------------------------------
+    def test_own_origin_creates_list_once_and_never_overwrites(self):
+        own = os.path.join(self.claude, "preflight-own-origins")
+        code, out = self.run_inst("--dry-run", "--own-origin", "github.com/Me/")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(own))            # dry run writes nothing
+        code, out = self.run_inst("--own-origin", "github.com/Me/")
+        self.assertEqual(code, 0, out)
+        lines = open(own).read().splitlines()
+        self.assertIn("github.com/Me/", lines)
+        self.assertIn("@no-remote", lines)
+        with open(own, "w") as f:
+            f.write("github.com/Other/\n")
+        code, out = self.run_inst("--own-origin", "github.com/Me/")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(open(own).read(), "github.com/Other/\n")   # left as it was
+        self.assertIn("already exists", out)
+
+    def test_no_own_origin_flag_creates_no_list(self):
+        code, out = self.run_inst()
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(os.path.join(self.claude, "preflight-own-origins")))
+
     def test_dry_run_changes_nothing(self):
         self.put_settings('{"theme": "dark"}\n')
         before = self.tree(), open(self.settings).read()
@@ -184,6 +206,8 @@ class InstallerTest(unittest.TestCase):
         guard = os.path.join(self.claude, "hooks", "preflight-guard.py")
         plain = os.path.join(self.tmp, "plain")
         os.makedirs(plain)
+        with open(os.path.join(plain, "app.js"), "w") as f:   # not empty, so it counts as unchecked
+            f.write("placeholder\n")
         env = {"HOME": self.tmp, "USERPROFILE": self.tmp, "PATH": os.environ.get("PATH", "")}
         def code(cmd):
             payload = json.dumps({"tool_name": "Bash", "cwd": plain, "tool_input": {"command": cmd}})

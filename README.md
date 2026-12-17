@@ -74,14 +74,16 @@ Something different happened? Open an issue and say your system, your Claude Cod
    ```
    (Windows: `python "$HOME/.claude/hooks/preflight-guard.py" --approve "C:\path\to\project"`)
 
-Your own git projects are not blocked. Reading commands (`ls`, `cat`, `grep`, `Get-Content` ...) are never blocked.
+Never blocked: reading commands (`ls`, `cat`, `grep`, `Get-Content` ...), your own git projects, and **brand-new empty folders** (so `git init`, `npm init` and `npm create` work on day one). A folder is also not blocked once it has been approved.
 
-Optional: list your own repos in `~/.claude/preflight-own-origins` (one text per line, for example `github.com/YourName/`). Then only git repos whose remotes match count as yours.
+**When you do get blocked** (a folder with files that is not a git repo of yours, or one that came from a download), the message tells you why in brackets: *it was downloaded*, *it is not a git repo*, or *its git remote is not on your own list*. If you made that folder yourself, approve it once with the command in the message. Approving a folder also approves everything inside it, so approving your projects folder ends the prompts there, but it also covers anything you later drop into it: audit downloads first.
+
+Optional: list your own repos in `~/.claude/preflight-own-origins` (one text per line, for example `github.com/YourName/`), or let the installer do it: `./install.sh --own-origin github.com/YourName/` (it also adds `@no-remote` for new repos that have no remote yet, and never overwrites an existing file). Then only git repos whose `origin` matches count as yours. Extra remotes such as `upstream` in a fork are ignored. If a repo has no `origin`, every remote has to match.
 
 ## What the guard looks at
 
 - Commands that run or install code (`npm`, `node`, `python`, `pip`, `make`, shells, `./script`, `.\script.ps1`, `iex`, `powershell`, and more), including after `cd`, `--prefix`, `git -C`, pipes, `$(...)`, `env`, `sudo`.
-- The folder the command works in **and** any folder it points at.
+- The folder the command works in **and** any folder it points at. An empty folder is fine unless the same command also unpacks, downloads, copies or clones files into it, and an empty folder inside an unchecked project does not count as new.
 - Whether that folder was downloaded (macOS quarantine flag, Windows `Zone.Identifier`, Linux origin attributes), is not a git repo, or is a git repo that is not on your own list.
 - Attempts to approve a folder or change the guard's files (blocked everywhere).
 
@@ -93,10 +95,11 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 - The guard reads command *names*. It cannot see inside `python -c "..."` strings, `find -exec`, shell aliases or functions, and it does not stop commands **you** type in your own terminal.
 - It only protects tools that read `~/.claude` (Claude Code in the terminal, and the desktop app and VS Code extension if they load your user hooks; check with `/hooks`).
 - It does not protect against a project you approved and that is malicious anyway.
+- Trust is decided from the repo's own `.git/config`, which a hostile zip can fake. With `@no-remote` in your list, a zip that contains a remote-less `.git` folder and carries no download mark is trusted. The download mark and your own approvals are the stronger signals.
 
 ## Tested status
 
-- **macOS:** 43 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
+- **macOS:** 52 automated tests pass (`tests/`), including simulated Windows and Linux download checks.
 - **Windows:** **untested on a real machine.** The PowerShell installer and the Windows hook command have not been run on Windows yet.
 - **Linux:** untested on a real machine.
 - Not yet verified inside every Claude Code front end (terminal, desktop app, VS Code extension).
