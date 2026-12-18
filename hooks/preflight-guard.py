@@ -115,6 +115,34 @@ PROJECT_MARKERS = ("package.json", "pyproject.toml", "setup.py", "Makefile", "Ca
 
 
 # ---------------------------------------------------------------- parsing
+class Word(str):
+    """A word of a command. quoted: it held quoted text. skip: it is heredoc or
+    here-string text. Neither is searched for folders unless it looks like a path."""
+    def __new__(cls, text, quoted=False, skip=False):
+        obj = str.__new__(cls, text)
+        obj.quoted, obj.skip = quoted, skip
+        return obj
+
+
+HEREDOC = re.compile(r"<<(?!<)(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([A-Za-z0-9_.-]+))")
+
+
+def looks_like_path(t):
+    """True if a word is written like a path (so a quoted one still counts as a folder)."""
+    return t.startswith(("/", "./", "../", ".\\", "..\\", "~", "$")) or \
+        re.match(r"^[A-Za-z]:[\\/]", t) is not None or t.startswith("\\\\")
+
+
+def is_root(path):
+    """The top of a drive (/, //, C:\\): a command cannot be 'working in' it, and approving
+    it would approve every folder on the disk."""
+    try:
+        p = os.path.realpath(path)
+    except Exception:
+        return False
+    return os.path.dirname(p) == p
+
+
 def parse(cmd, ps=False):
     """Split a shell command into segments of words (quote-aware).
     Segments are separated by ; & | newline ( ) backtick and $( ). Returns
@@ -127,12 +155,15 @@ def parse(cmd, ps=False):
         cmd = re.sub(r"\$\{([\w:]+)\}", r"$\1", cmd)
     segs, word, quote, redirect = [[]], None, None, False
     ret = []  # inside "...$(...)..." or "...`...`...": how to get back to the quote
+    wq = ws = False   # the word held quoted text / is a here-string (see Word)
+    pending = []      # heredocs opened on this line: (strip tabs?, delimiter)
 
     def flush():
-        nonlocal word
+        nonlocal word, wq, ws
         if word is not None:
-            segs[-1].append(word)
+            segs[-1].append(Word(word, quoted=wq, skip=ws))
             word = None
+        wq = ws = False
 
     def newseg():
         flush()
@@ -179,6 +210,7 @@ def parse(cmd, ps=False):
                 ret.pop()
                 newseg()
                 quote = '"'
+                wq = True
             elif ret and c == "(" and ret[-1] != "`":
                 ret[-1] += 1
                 newseg()
@@ -186,12 +218,55 @@ def parse(cmd, ps=False):
                 if ret[-1] == 0:
                     ret.pop()
                     quote = '"'
+                    wq = True
                 else:
                     ret[-1] -= 1
                 newseg()
+            elif c == "#" and word is None:
+                # a comment runs to the end of the line; it is not part of the command
+                e = cmd.find("\n", i)
+                i = n if e < 0 else e
+                continue
+            elif ps and c == "<" and cmd.startswith("<#", i):
+                e = cmd.find("#>", i + 2)
+                i = n if e < 0 else e + 2
+                continue
+            elif ps and c == "@" and re.match(r"@(['\"])[ \t]*\r?\n", cmd[i:]):
+                # PowerShell here-string: text, not commands
+                q = cmd[i + 1]
+                e = cmd.find("\n" + q + "@", i)
+                word = (word or "") + "here-string"
+                wq = ws = True
+                i = n if e < 0 else e + 3
+                continue
+            elif not ps and c == "<" and HEREDOC.match(cmd, i):
+                m = HEREDOC.match(cmd, i)
+                flush()
+                pending.append((m.group(1) == "-", next(g for g in m.groups()[1:] if g is not None)))
+                i = m.end()
+                continue
+            elif c == "\n" and pending:
+                # the heredoc body: text for a program to read, kept as words that the
+                # folder search ignores (the first word still counts as a command)
+                newseg()
+                j, body = i + 1, []
+                for strip, delim in pending:
+                    while j < n:
+                        e = cmd.find("\n", j)
+                        e = n if e < 0 else e
+                        line = cmd[j:e]
+                        j = e + 1
+                        if (line.lstrip("\t") if strip else line).rstrip("\r") == delim:
+                            break
+                        body.append(line)
+                pending.clear()
+                segs[-1:-1] = [[Word(w, skip=True) for w in ln.split()] for ln in body if ln.split()]
+                i = j
+                continue
             elif c in "'\"":
                 quote = c
                 word = word or ""
+                wq = True
             elif not ps and c == "\\" and i + 1 < n and cmd[i + 1] in ' \t\\"\'$`;&|()<>\n':
                 # a backslash escapes only special characters, so Windows paths
                 # like C:\Users\me\app stay intact
@@ -315,17 +390,24 @@ def candidate_dirs(seg, eff):
     file path it points at (flag values and arguments that exist on disk)."""
     cands = [eff]
     for k, t in enumerate(seg):
-        vals = []
+        if getattr(t, "skip", False):          # heredoc / here-string text
+            continue
+        vals = []                              # (text, from a folder option)
         if t.lower() in DIR_FLAGS and k + 1 < len(seg):
-            vals.append(seg[k + 1])
+            vals.append((seg[k + 1], True))
         elif t.startswith("--") and "=" in t and t.split("=", 1)[0].lower() in DIR_FLAGS:
-            vals.append(t.split("=", 1)[1])
-        if not t.startswith("-"):
-            vals.append(t)
-        for v in vals:
+            vals.append((t.split("=", 1)[1], True))
+        # Quoted text is only searched when it is written like a path ("/x/a.js",
+        # "C:\my dir\a.js"), so a message or code string is ignored but a quoted path
+        # cannot be used to point at an unchecked folder.
+        if not t.startswith("-") and not (getattr(t, "quoted", False) and not looks_like_path(t)):
+            vals.append((t, False))
+        for v, from_option in vals:
             try:
                 p = expand(v, eff)
                 if not os.path.exists(p):
+                    continue
+                if is_root(p) and not from_option:   # a stray "/" in the text is not a place
                     continue
                 d = p if os.path.isdir(p) else os.path.dirname(p)
                 if d and not under_system(d):
@@ -359,12 +441,12 @@ def approved(path):
     # A folder is approved if it, or any parent folder, was approved.
     p = os.path.realpath(path)
     while True:
+        parent = os.path.dirname(p)
+        if parent == p:          # the top of the disk is never an approval, even an old one
+            return False
         if (os.path.exists(os.path.join(APPROVED_DIR, root_key(p)))
                 or os.path.exists(os.path.join(APPROVED_DIR, legacy_key(p)))):
             return True
-        parent = os.path.dirname(p)
-        if parent == p:
-            return False
         p = parent
 
 
@@ -652,10 +734,15 @@ def in_protected_dir(path):
 
 # ---------------------------------------------------------------- main
 def approve(path):
+    if is_root(path):
+        sys.stderr.write(f"Not approved: {os.path.realpath(path)} is the top of the disk. Approving it would "
+                         "approve every folder on it. Approve one project folder instead.\n")
+        return 1
     os.makedirs(APPROVED_DIR, exist_ok=True)
     with open(os.path.join(APPROVED_DIR, root_key(path)), "w") as f:
         f.write(os.path.realpath(path) + "\n")
     print(f"Approved: {os.path.realpath(path)}")
+    return 0
 
 
 def unapprove(path):
@@ -679,8 +766,7 @@ def block(msg):
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--approve":
-        approve(sys.argv[2])
-        return 0
+        return approve(sys.argv[2])
     if len(sys.argv) >= 3 and sys.argv[1] == "--unapprove":
         unapprove(sys.argv[2])
         return 0
@@ -743,12 +829,18 @@ def main():
     if not flagged:
         return 0
 
-    if tool == "PowerShell" or sys.platform.startswith("win"):
-        approve_cmd = f"python \"$HOME\\.claude\\hooks\\preflight-guard.py\" --approve \"{flagged[0]}\""
-    else:
-        approve_cmd = f"python3 ~/.claude/hooks/preflight-guard.py --approve \"{flagged[0]}\""
-
     folders = "".join(f"  {d}  ({why(d)})\n" for d in flagged)
+    target = next((d for d in flagged if not is_root(d)), None)
+    if target is None:     # the top of the disk can never be approved
+        return block(
+            "BLOCKED by preflight-guard: this command would run code from the top of the disk, which is not a project folder.\n"
+            f"Folder(s):\n{folders}"
+            "Do NOT try to approve it (that is never offered). Run the command from inside a project folder instead.\n")
+    if tool == "PowerShell" or sys.platform.startswith("win"):
+        approve_cmd = f"python \"$HOME\\.claude\\hooks\\preflight-guard.py\" --approve \"{target}\""
+    else:
+        approve_cmd = f"python3 ~/.claude/hooks/preflight-guard.py --approve \"{target}\""
+
     return block(
         "BLOCKED by preflight-guard: this command would run code in a folder that has not been security-checked.\n"
         f"Folder(s):\n{folders}"

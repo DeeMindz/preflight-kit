@@ -117,6 +117,8 @@ Optional: list your own repos in `~/.claude/preflight-own-origins` (one text per
 - Whether that folder was downloaded (macOS quarantine flag, Windows `Zone.Identifier`, Linux origin attributes), is not a git repo, or is a git repo that is not on your own list.
 - Attempts to approve a folder or change the guard's files (blocked everywhere).
 
+Words inside comments, heredocs and quoted messages are not mistaken for folders (so a commit message that mentions `/` no longer blocks you in a trusted folder). A quoted **path** (`node "C:\my dir\app.js"`) still counts as a folder. The top of the disk (`/`, `//`, `C:\`) can never be approved: `--approve` refuses it, and the block message never offers it.
+
 If a check cannot run, the folder is treated as unchecked, so the guard blocks instead of silently doing nothing.
 
 ## Honest limits
@@ -129,7 +131,7 @@ If a check cannot run, the folder is treated as unchecked, so the guard blocks i
 
 ## Tested status
 
-- **macOS:** 61 automated tests pass (`tests/`), including simulated Windows and Linux download checks and PowerShell commands.
+- **macOS:** 65 automated tests pass (`tests/`), including simulated Windows and Linux download checks and PowerShell commands.
 - **Windows:** confirmed on one real machine (December 2026). With the latest version, the guard blocked in both Claude Code front ends tried there, including the VS Code extension. Older copies only checked the `Bash` tool and missed one of them, so run the installer again if you have one.
 - **Linux:** untested on a real machine.
 - Not every Claude Code front end has been tried on every system: check yours with "Try it in 2 minutes".

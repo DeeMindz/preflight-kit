@@ -9,7 +9,7 @@ Safe by design: every test runs the guard with HOME pointed at a throwaway
 folder, so your real ~/.claude is never read or changed. The guard is only
 fed JSON on stdin; no command from a test is ever executed.
 """
-import json, os, shutil, subprocess, sys, tempfile, unittest
+import hashlib, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "..", "hooks", "preflight-guard.py")
@@ -101,6 +101,49 @@ class GuardTest(unittest.TestCase):
 
     def test_bash_redirect_to_a_variable_named_null_still_counts(self):
         self.assertBlocked("null=~/.claude/settings.json; echo x > $null", self.own)
+
+    # --- text is not a folder ------------------------------------------
+    def run_full(self, cmd, cwd, tool="Bash"):
+        r = subprocess.run([sys.executable, "-I", GUARD], input=json.dumps(
+            {"tool_name": tool, "cwd": cwd, "tool_input": {"command": cmd}}),
+            capture_output=True, text=True, env=self.env, timeout=30)
+        return r.returncode, r.stderr
+
+    def test_comments_heredocs_and_quoted_text_are_not_folders(self):
+        for cmd in ["npm run build # run it from /",
+                    "npm run build -- 'see / and //' ",
+                    'npm run build -- "/"',
+                    "python3 - <<'EOF'\nprint('the root is /, not //')\nEOF",
+                    "git commit -m \"$(cat <<'EOF'\nfix / and // handling\nEOF\n)\" && npm run build",
+                    "cat > notes.txt <<EOF\ndon't run / or //\nEOF\nnpm run build"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.bash(cmd, self.own), 0, f"should be ALLOWED: {cmd!r}")
+
+    def test_quote_in_heredoc_text_cannot_hide_a_command(self):
+        self.assertBlocked("cat > f <<'EOF'\ndon't\nEOF\nnpm install")
+        self.assertBlocked("bash <<EOF\nnpm install\nEOF")
+
+    def test_quoted_path_still_points_at_its_folder(self):
+        self.assertBlocked(f'node "{self.plain}/app.js"', self.own)
+        self.assertBlocked(f"npm --prefix '{self.plain}' install", self.own)
+        self.assertBlocked(f"npm run x # ok\nnode '{self.plain}'", self.own)
+
+    def test_the_top_of_the_disk_is_never_approved_or_offered(self):
+        code, err = self.run_full("cd / && npm install", self.own)
+        self.assertEqual(code, 2)
+        self.assertNotIn("--approve", err)
+        for root in ("/", "//"):
+            r = subprocess.run([sys.executable, "-I", GUARD, "--approve", root],
+                               capture_output=True, text=True, env=self.env, timeout=30)
+            self.assertNotEqual(r.returncode, 0, root)
+        key = os.path.join(self.home, ".claude", "preflight-approved")
+        os.makedirs(key, exist_ok=True)
+        marker = os.path.join(key, hashlib.sha1(os.path.realpath("/").lower().encode() if MAC else b"/").hexdigest())
+        open(marker, "w").close()
+        try:
+            self.assertBlocked("npm install")          # an old approval of "/" counts for nothing
+        finally:
+            os.remove(marker)
 
     def test_monitor_tool_is_checked(self):
         for cmd, want in (("npm run dev", 2), ("tail -f app.log", 0)):
